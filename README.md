@@ -56,7 +56,8 @@ Es entstehen zwei PNGs: 1:1 für LinkedIn/Instagram und 16:9 für YouTube.
 
 Die Bearbeitungskette: Stille kürzen → Hochpass 80 Hz → Rauschunterdrückung → EQ (Wärme 120 Hz, −Mitten 300 Hz,
 Präsenz 4 kHz, Luft 10 kHz) → De-Esser → zweistufiger Kompressor → Lautheit nach EBU R128 (−16 LUFS, Spitze −1,5 dBTP).
-Optional: Intro-/Outro-Musik mit Überblendung und ein Video mit Wellenform (16:9 für YouTube, 1:1 für LinkedIn),
+Optional: Intro-/Outro-Musik mit Überblendung (Standard-Jingle in `static/musik/`: 11 s Intro, 17 s Outro
+aus „Happiness In Music – The Jazz Smooth“; neue Folgen bekommen ihn automatisch, „Standard“ setzt ihn wieder ein) und ein Video mit Wellenform (16:9 für YouTube, 1:1 für LinkedIn),
 mit der Titelkachel als Hintergrund; die Tonwelle bewegt sich zur Stimme.
 
 **5 · Veröffentlichen**: Texte für YouTube und LinkedIn (aus dem Audiogramm übernommen).

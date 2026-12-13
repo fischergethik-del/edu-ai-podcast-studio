@@ -7,6 +7,7 @@ from __future__ import annotations
 import html
 import json
 import re
+import shutil
 from pathlib import Path
 
 from fastapi import Request
@@ -353,6 +354,13 @@ async def index(p: str = ''):
                                     asset_row.refresh()
                                 ui.upload(auto_upload=True, on_upload=up).props(f'accept="{accept}" flat dense label="Datei wählen"') \
                                     .classes('grow compact-up')
+                                std = BASE / 'static' / 'musik' / f'{kind}.mp3'
+                                if std.exists():
+                                    def use_std(std=std, kind=kind):
+                                        shutil.copy(std, assets / f'{kind}.mp3')
+                                        asset_row.refresh()
+                                    ui.button('Standard', icon='music_note', on_click=use_std) \
+                                        .props('flat dense').tooltip('EDU-AI-Jingle verwenden')
                     asset_row('intro', 'Intro-Musik', 'audio/*')
                     asset_row('outro', 'Outro-Musik', 'audio/*')
                     video = ui.select({'': 'kein Video', '16:9': 'Video 16:9 (YouTube)', '1:1': 'Video 1:1 (LinkedIn)'},

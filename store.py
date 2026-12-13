@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 import time
 from pathlib import Path
 
@@ -56,6 +57,10 @@ class Project:
             folder, i = f'{base}-{i}', i + 1
         p = cls(folder)
         p.data['name'] = name
+        for kind in ('intro', 'outro'):  # Standard-Jingle, im Mastering austauschbar
+            std = Path(__file__).parent / 'static' / 'musik' / f'{kind}.mp3'
+            if std.exists():
+                shutil.copy(std, p.dir / 'assets' / f'{kind}.mp3')
         p.save()
         return p
 
