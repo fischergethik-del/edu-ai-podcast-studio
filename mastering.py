@@ -15,6 +15,7 @@ from pathlib import Path
 
 FFMPEG = shutil.which('ffmpeg') or 'ffmpeg'
 SR = 48000
+XFADE = 1.5  # Überblendung Musik/Stimme in Sekunden
 
 
 @dataclass
@@ -66,6 +67,7 @@ class MasterResult:
     mp4: Path | None = None
     loudness: dict = field(default_factory=dict)
     duration_s: float = 0.0
+    starts: list[float] = field(default_factory=list)  # Beginn jeder Aufnahme im Master (s)
 
 
 class MasteringError(RuntimeError):
@@ -125,23 +127,32 @@ def duration(path: Path) -> float:
     return int(h) * 3600 + int(m) * 60 + float(sec)
 
 
-def build_raw(takes: list[Path], out: Path, s: MasterSettings) -> Path:
-    """Fügt die Abschnittsaufnahmen mit Pausen zu einer WAV zusammen."""
+def build_raw(takes: list[Path], out: Path, s: MasterSettings) -> tuple[Path, list[float]]:
+    """Fügt die Abschnittsaufnahmen mit Pausen zu einer WAV zusammen.
+
+    Gibt zusätzlich die Startzeit jeder Aufnahme zurück (für Kapitelmarken)."""
     if not takes:
         raise MasteringError('Keine Aufnahmen vorhanden.')
-    args, parts = [], []
     trim = ('silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.25,'
             'areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.4,areverse,'
             if s.trim_silence else '')
+    parts, starts, pos = [], [], 0.0
     for i, t in enumerate(takes):
-        args += ['-i', str(t)]
-        pad = f',apad=pad_dur={s.pause_s}' if i < len(takes) - 1 else ''
-        parts.append(f'[{i}:a]aresample={SR},aformat=sample_fmts=fltp:channel_layouts=mono,'
-                     f'{trim}anull{pad}[a{i}]')
-    concat = ''.join(f'[a{i}]' for i in range(len(takes)))
-    graph = ';'.join(parts) + f';{concat}concat=n={len(takes)}:v=0:a=1[out]'
+        part = out.with_name(f'_teil{i}.wav')
+        _run(['-i', str(t), '-af', f'aresample={SR},aformat=sample_fmts=fltp:channel_layouts=mono,{trim}anull',
+              '-ar', str(SR), '-c:a', 'pcm_s24le', str(part)])
+        parts.append(part)
+        starts.append(round(pos, 2))
+        pos += duration(part) + s.pause_s
+    args = [a for p in parts for a in ('-i', str(p))]
+    graph = ';'.join(f'[{i}:a]anull' + (f',apad=pad_dur={s.pause_s}' if i < len(parts) - 1 else '') + f'[a{i}]'
+                     for i in range(len(parts)))
+    concat = ''.join(f'[a{i}]' for i in range(len(parts)))
+    graph += f';{concat}concat=n={len(parts)}:v=0:a=1[out]'
     _run([*args, '-filter_complex', graph, '-map', '[out]', '-ar', str(SR), '-c:a', 'pcm_s24le', str(out)])
-    return out
+    for p in parts:
+        p.unlink(missing_ok=True)
+    return out, starts
 
 
 def _prepare_music(src: Path, out: Path, s: MasterSettings) -> Path:
@@ -155,7 +166,7 @@ def _prepare_music(src: Path, out: Path, s: MasterSettings) -> Path:
 def master(takes: list[Path], out_dir: Path, s: MasterSettings, basename: str = 'podcast') -> MasterResult:
     out_dir.mkdir(parents=True, exist_ok=True)
     preset = PRESETS.get(s.preset, PRESETS['radio'])
-    raw = build_raw(takes, out_dir / f'{basename}_roh.wav', s)
+    raw, starts = build_raw(takes, out_dir / f'{basename}_roh.wav', s)
 
     # Stimme bearbeiten, dann Lautheit in zwei Durchgängen exakt treffen
     chain = voice_chain(preset, s.denoise)
@@ -168,13 +179,15 @@ def master(takes: list[Path], out_dir: Path, s: MasterSettings, basename: str = 
         inputs, labels = [], []
         if s.intro:
             inputs.append(_prepare_music(s.intro, out_dir / '_intro.wav', s))
+            shift = max(0.0, duration(inputs[-1]) - XFADE)
+            starts = [round(t + shift, 2) for t in starts]
         inputs.append(voice)
         if s.outro:
             inputs.append(_prepare_music(s.outro, out_dir / '_outro.wav', s))
         args = [a for p in inputs for a in ('-i', str(p))]
         graph, last = [], '[0:a]'
         for i in range(1, len(inputs)):
-            graph.append(f'{last}[{i}:a]acrossfade=d=1.5:c1=tri:c2=tri[x{i}]')
+            graph.append(f'{last}[{i}:a]acrossfade=d={XFADE}:c1=tri:c2=tri[x{i}]')
             last = f'[x{i}]'
         mix = out_dir / f'{basename}_mix.wav'
         _run([*args, '-filter_complex', ';'.join(graph), '-map', last,
@@ -197,7 +210,7 @@ def master(takes: list[Path], out_dir: Path, s: MasterSettings, basename: str = 
     mp3 = out_dir / f'{basename}.mp3'
     _run(['-i', str(final_wav), '-c:a', 'libmp3lame', '-b:a', '192k', '-ac', '1', str(mp3)])
 
-    result = MasterResult(raw=raw, mp3=mp3)
+    result = MasterResult(raw=raw, mp3=mp3, starts=starts)
     result.loudness = _measure(final_wav, '', s)
     result.duration_s = duration(final_wav)
 

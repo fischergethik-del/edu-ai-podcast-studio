@@ -1,0 +1,53 @@
+# Sprachmodelle für YouTube-Beschreibung und LinkedIn-Vorschau (übernommen aus dem Audiogramm).
+#
+# Aufbau wie im Recherche-Assistenten: alle Einträge sprechen die OpenAI-kompatible
+# Chat-Completions-Schnittstelle. Der API-Schlüssel steht nie hier, sondern in einer
+# .env-Datei unter dem Namen aus `schluessel`. Modelle ohne gesetzten Schlüssel werden
+# in der Oberfläche ausgeblendet; ohne jeden Schlüssel bleibt „Prompt kopieren“.
+#
+# Preise: USD je 1 Mio. Tokens (Eingabe / Ausgabe), aus recherche-assistent/modelle.toml
+# (Stand 20.11.2026). Sie dienen nur der Kostenschätzung.
+
+# Zusätzliche .env-Dateien, aus denen Schlüssel gelesen werden
+# (die eigene .env im Projektordner wird immer zuerst gelesen).
+schluessel_dateien = ["../ai-skill-hub/.env", "../audiogramm/.env"]
+
+# Modell, das vorausgewählt ist.
+standard = "deepseek-chat"
+
+[[modell]]
+id = "deepseek-chat"
+name = "DeepSeek V3"
+modell = "deepseek-chat"
+adresse = "https://api.deepseek.com"
+schluessel = "DEEPSEEK_API_KEY"
+preis_ein = 0.27
+preis_aus = 1.10
+
+[[modell]]
+id = "glm-4.7-flashx"
+name = "GLM-4.7 FlashX (Z.ai)"
+modell = "glm-4.7-flashx"
+adresse = "https://api.z.ai/api/paas/v4"
+schluessel = "ZAI_API_KEY"
+preis_ein = 0.07
+preis_aus = 0.40
+
+[[modell]]
+id = "qwen-flash"
+name = "Qwen Flash (Alibaba)"
+modell = "qwen-flash"
+adresse = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+schluessel = "DASHSCOPE_API_KEY"
+preis_ein = 0.05
+preis_aus = 0.40
+
+# Beispiel für ein lokales Modell über Ollama (kein Schlüssel nötig):
+# [[modell]]
+# id = "ollama-qwen"
+# name = "Qwen lokal (Ollama)"
+# modell = "qwen3:8b"
+# adresse = "http://localhost:11434/v1"
+# schluessel = ""
+# preis_ein = 0
+# preis_aus = 0

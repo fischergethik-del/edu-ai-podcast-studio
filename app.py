@@ -15,6 +15,8 @@ from nicegui import app, run, ui
 
 import cover
 import mastering
+import sprachmodell
+import texte
 from script_tools import count_words, fmt_minutes, read_upload
 from store import ROOT, Project
 
@@ -94,6 +96,7 @@ async def index(p: str = ''):
         t_rec = ui.tab('2 · Aufnahme', icon='mic')
         t_cover = ui.tab('3 · Titelkachel', icon='image')
         t_master = ui.tab('4 · Mastering', icon='graphic_eq')
+        t_pub = ui.tab('5 · Veröffentlichen', icon='campaign')
 
     with ui.tab_panels(tabs, value=t_script, animated=False).props('keep-alive').classes('w-full bg-transparent') as panels:
         # =================== 1 · SKRIPT ===================
@@ -397,6 +400,7 @@ async def index(p: str = ''):
             async def do_master():
                 takes = [proj.take_path(k) for k, _ in proj.sections()]
                 missing = [s.title for (k, s), t in zip(proj.sections(), takes) if not t]
+                titles = [s.title for (k, s), t in zip(proj.sections(), takes) if t]
                 takes = [t for t in takes if t]
                 if not takes:
                     ui.notify('Noch keine Aufnahmen vorhanden.', type='warning')
@@ -426,7 +430,8 @@ async def index(p: str = ''):
                 try:
                     r = await run.io_bound(mastering.master, takes, proj.dir / 'master', s)
                     m['last'] = {'duration': r.duration_s, 'lufs': r.loudness.get('input_i'),
-                                 'tp': r.loudness.get('input_tp')}
+                                 'tp': r.loudness.get('input_tp'),
+                                 'kapitel': [[t, title] for t, title in zip(r.starts, titles)]}
                     proj.save()
                     ui.notify('Fertig gemastert', type='positive')
                 except mastering.MasteringError as err:
@@ -437,7 +442,141 @@ async def index(p: str = ''):
                     results.refresh()
             go.on_click(do_master)
 
+        # =================== 5 · VERÖFFENTLICHEN ===================
+        with ui.tab_panel(t_pub):
+            tx = proj.data.setdefault('texte', {})
+            modelle = {m_.id: f'{m_.name} (automatisch)' for m_ in sprachmodell.verfuegbare()}
+            modelle[''] = 'Prompt kopieren (z. B. für Claude)'
+            with ui.card().classes('w-full'):
+                with ui.row().classes('w-full gap-4 items-end'):
+                    modell = ui.select(modelle, value=tx.get('modell') if tx.get('modell') in modelle
+                                       else next(iter(modelle)), label='Textvorschlag über').classes('w-72')
+                    link = ui.input('YouTube-Link der Folge (für LinkedIn)', value=tx.get('link', '')) \
+                        .classes('grow')
+                    feste = ui.input('Feste Hashtags (immer dabei)', value=tx.get('feste', '#EDUAI #Podcast')) \
+                        .classes('w-72')
+                abspann = ui.textarea('Abspann unter der YouTube-Beschreibung',
+                                      value=tx.get('abspann', 'Ein Podcast des EDU-AI Instituts.\n'
+                                                               'Kontakt: info@edu-ai.education')) \
+                    .props('autogrow outlined dense').classes('w-full')
+                if len(modelle) == 1:
+                    ui.label('Kein API-Schlüssel gefunden (DEEPSEEK_API_KEY in .env, ../ai-skill-hub/.env oder '
+                             '../audiogramm/.env). Du kannst den Prompt kopieren, in Claude einfügen und die '
+                             'Antwort hier wieder einsetzen.').classes('text-sm text-gray-600')
+
+            def kapitel_text() -> str:
+                return texte.kapitel([tuple(k) for k in proj.data['master'].get('last', {}).get('kapitel', [])])
+
+            def merken():
+                tx.update(modell=modell.value, link=link.value, feste=feste.value, abspann=abspann.value,
+                          yt_titel=yt_titel.value, yt_text=yt_text.value, li_text=li_text.value)
+                proj.save()
+                mdir = proj.dir / 'master'
+                if yt_text.value:
+                    (mdir / 'youtube_beschreibung.txt').write_text(
+                        f'{yt_titel.value}\n\n{yt_text.value}', 'utf-8')
+                if li_text.value:
+                    (mdir / 'linkedin_vorschau.txt').write_text(li_text.value, 'utf-8')
+
+            def anfrage(art: str) -> tuple[str, str]:
+                cv = proj.data.get('cover', {})
+                args = (proj.name, cv.get('title', ''), cv.get('subtitle', ''), [s for _, s in proj.sections()])
+                if art == 'yt':
+                    return texte.YOUTUBE_SYSTEM, texte.youtube_nutzer(*args)
+                return texte.LINKEDIN_SYSTEM, texte.linkedin_nutzer(*args, link.value.strip())
+
+            def uebernehmen(art: str, antwort: str):
+                if art == 'yt':
+                    d = texte.youtube_lesen(antwort)
+                    if d['titel']:
+                        yt_titel.value = d['titel']
+                    tags = texte.hashtags_mischen(d['hashtags'], feste.value)
+                    yt_text.value = texte.youtube_text(d['beschreibung'], kapitel_text(), tags, abspann.value)
+                else:
+                    t = antwort.strip()
+                    if link.value.strip():
+                        t = re.sub(r'<Link>|\[YouTube-Link folgt\]', link.value.strip(), t)
+                    li_text.value = t
+                merken()
+
+            async def vorschlag(art: str, btn):
+                system, nutzer = anfrage(art)
+                if not modell.value:
+                    ui.clipboard.write(texte.prompt(system, nutzer))
+                    ui.notify('Prompt kopiert. In Claude einfügen und die Antwort unten einsetzen.', type='info')
+                    return
+                btn.props('loading')
+                try:
+                    a = await run.io_bound(texte.erzeugen, system, nutzer, modell.value)
+                    uebernehmen(art, a.text)
+                    ui.notify(f'Fertig ({a.dauer_s:.0f} s, ca. {a.kosten_usd * 100:.2f} US-Cent)', type='positive')
+                except sprachmodell.ModellFehler as err:
+                    ui.notify(str(err), type='negative', multi_line=True)
+                finally:
+                    btn.props(remove='loading')
+
+            def kopieren(text: str, was: str):
+                ui.clipboard.write(text)
+                ui.notify(f'{was} kopiert', type='positive')
+
+            def einfuegen_feld(art: str):
+                with ui.column().classes('w-full gap-1').bind_visibility_from(modell, 'value', lambda v: not v):
+                    ant = ui.textarea('Antwort von Claude hier einfügen').props('outlined dense autogrow') \
+                        .classes('w-full')
+                    ui.button('Übernehmen', icon='input',
+                              on_click=lambda: (uebernehmen(art, ant.value), ant.set_value(''))) \
+                        .props('outline dense')
+
+            with ui.row().classes('w-full gap-6 no-wrap items-start'):
+                with ui.card().classes('w-1/2'):
+                    with ui.row().classes('w-full items-center'):
+                        ui.label('YouTube').classes('text-lg font-bold grow')
+                        yt_btn = ui.button('Vorschlag', icon='auto_awesome')
+                        yt_btn.bind_text_from(modell, 'value', lambda v: 'Vorschlag erzeugen' if v else 'Prompt kopieren')
+                        yt_btn.on_click(lambda: vorschlag('yt', yt_btn))
+                    einfuegen_feld('yt')
+                    with ui.row().classes('w-full items-center no-wrap'):
+                        yt_titel = ui.input('Titel', value=tx.get('yt_titel', '')).classes('grow')
+                        yt_titel.props('counter maxlength=100')
+                        ui.button(icon='content_copy', on_click=lambda: kopieren(yt_titel.value, 'Titel')) \
+                            .props('flat round')
+                    yt_text = ui.textarea('Beschreibung mit Kapiteln und Hashtags', value=tx.get('yt_text', '')) \
+                        .props('outlined autogrow').classes('w-full')
+                    with ui.row().classes('w-full items-center'):
+                        kap = ui.label().classes('text-xs text-gray-500 grow')
+                        ui.button('Kopieren', icon='content_copy',
+                                  on_click=lambda: kopieren(yt_text.value, 'Beschreibung')).props('outline dense')
+
+                with ui.card().classes('w-1/2'):
+                    with ui.row().classes('w-full items-center'):
+                        ui.label('LinkedIn-Vorschau').classes('text-lg font-bold grow')
+                        li_btn = ui.button('Vorschlag', icon='auto_awesome')
+                        li_btn.bind_text_from(modell, 'value', lambda v: 'Vorschlag erzeugen' if v else 'Prompt kopieren')
+                        li_btn.on_click(lambda: vorschlag('li', li_btn))
+                    einfuegen_feld('li')
+                    li_text = ui.textarea('Beitragstext', value=tx.get('li_text', '')) \
+                        .props('outlined autogrow').classes('w-full')
+                    with ui.row().classes('w-full items-center'):
+                        li_info = ui.label().classes('text-xs text-gray-500 grow')
+                        li_info.bind_text_from(li_text, 'value', lambda v: f'{len((v or "").split())} Wörter · '
+                                                                          f'{len(v or "")} Zeichen')
+                        ui.button('Kopieren', icon='content_copy',
+                                  on_click=lambda: kopieren(li_text.value, 'Beitrag')).props('outline dense')
+                    ui.label('Als Bild dazu passt die Titelkachel 1:1, als Video das MP4 1:1 aus dem Mastering.') \
+                        .classes('text-xs text-gray-500')
+
+            def kap_info():
+                k = kapitel_text()
+                kap.text = (f'{k.count(chr(10)) + 1} Kapitelmarken aus dem Mastering' if k else
+                            'Kapitelmarken erscheinen nach dem Mastern (ab drei Abschnitten, je mindestens 10 s).')
+            kap_info()
+            for el in (yt_titel, yt_text, li_text, link, feste, abspann):
+                el.on('blur', merken)
+            modell.on_value_change(merken)
+
     def on_tab(e):
+        if e.value is t_pub or e.value == t_pub.props.get('name'):
+            kap_info()
         if e.value is t_rec or e.value == t_rec.props.get('name'):
             sections_list.refresh()
             ui.timer(0.15, lambda: ui.run_javascript(f'Prompter.init({json.dumps(root.html_id)})'), once=True)

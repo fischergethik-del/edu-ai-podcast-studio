@@ -59,6 +59,18 @@ Präsenz 4 kHz, Luft 10 kHz) → De-Esser → zweistufiger Kompressor → Lauthe
 Optional: Intro-/Outro-Musik mit Überblendung und ein Video mit Wellenform (16:9 für YouTube, 1:1 für LinkedIn),
 mit der Titelkachel als Hintergrund; die Tonwelle bewegt sich zur Stimme.
 
+**5 · Veröffentlichen**: Texte für YouTube und LinkedIn (aus dem Audiogramm übernommen).
+- *YouTube*: Titel, kurze Beschreibung, Kapitelmarken und Hashtags. Die Kapitel kommen nicht vom Sprachmodell,
+  sondern aus den Abschnitten und ihren echten Startzeiten beim Mastern (YouTube braucht mindestens drei,
+  je mindestens 10 Sekunden). Feste Hashtags (z. B. `#EDUAI #Podcast`) und der Abspann werden immer angehängt.
+- *LinkedIn-Vorschau*: Ankündigungsbeitrag in Sie-Form, kurz und zugespitzt, mit Frage am Schluss,
+  YouTube-Link und 3–5 Hashtags. Den Link oben eintragen, sobald das Video online ist.
+- Vorschlag automatisch über DeepSeek (oder GLM, Qwen, Ollama – siehe `modelle.toml`). Der Schlüssel steht nie
+  im Code, sondern als `DEEPSEEK_API_KEY=…` in `.env` im Studio-Ordner, in `..\ai-skill-hub\.env` oder
+  in `..\audiogramm\.env`.
+- Ohne Schlüssel: „Prompt kopieren“, in Claude einfügen, die Antwort ins Feld darunter einsetzen und „Übernehmen“.
+- Die Texte landen zusätzlich als `master/youtube_beschreibung.txt` und `master/linkedin_vorschau.txt`.
+
 Alles liegt im Ordner `projekte/<folge>/`: `takes/` (Rohaufnahmen), `assets/` (Musik, Bild), `master/` (Ergebnis).
 
 ## Tipps für den Radiosound
