@@ -1,0 +1,9 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.env
+
+# Folgen mit Aufnahmen und Ergebnissen bleiben lokal
+projekte/*
+!projekte/_sprecher/
